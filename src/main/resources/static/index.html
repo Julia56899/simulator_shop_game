@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <!-- viewport нужен, чтобы на узком экране страница масштабировалась нормально -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>От ларька до торговой сети</title>
+    <!-- Подключаем наш CSS. Он лежит рядом, в папке static. -->
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- Верхняя шапка: название игры и текущий магазин -->
+<header class="topbar">
+    <div class="brand">
+        <span class="brand-icon">🏪</span>
+        <div>
+            <h1>От ларька до торговой сети</h1>
+            <p class="brand-sub">игра про магазин, учет и автоматизацию</p>
+        </div>
+    </div>
+
+    <!-- Блок выбора магазина. Заполняется из JS. -->
+    <div class="shop-picker">
+        <label for="shopSelect">Магазин</label>
+        <select id="shopSelect"></select>
+        <button id="btnNewShop" class="btn btn-ghost" title="Создать новый магазин">+ Новый</button>
+    </div>
+</header>
+
+<!-- Основная сетка: слева показатели и мир, справа операции и таблицы -->
+<main class="layout">
+
+    <!-- ЛЕВАЯ КОЛОНКА -->
+    <section class="col-left">
+
+        <!-- Карточка магазина: этап, деньги, прогресс -->
+        <div class="panel shop-card" id="shopCard">
+            <div class="shop-stage" id="shopStage">ЛАРЕК</div>
+            <div class="shop-name" id="shopName">—</div>
+
+            <!-- Крупные показатели -->
+            <div class="metrics">
+                <div class="metric metric-money">
+                    <span class="metric-label">Деньги магазина</span>
+                    <span class="metric-value" id="shopMoney">0</span>
+                </div>
+                <div class="metric metric-player">
+                    <span class="metric-label">Забрал игрок</span>
+                    <span class="metric-value" id="playerWithdrawn">0</span>
+                </div>
+            </div>
+
+            <!-- Полоска прогресса до следующего этапа -->
+            <div class="progress-wrap">
+                <div class="progress-label" id="progressLabel">До следующего этапа</div>
+                <div class="progress">
+                    <div class="progress-bar" id="progressBar"></div>
+                </div>
+            </div>
+
+            <!-- Кнопка перехода на следующий этап. Появляется, когда условия выполнены. -->
+            <button id="btnUpgrade" class="btn btn-upgrade" hidden>Перейти на следующий этап</button>
+        </div>
+
+        <!-- Визуальный "мир": ларек/магазин/сеть и покупатели -->
+        <div class="panel world-panel">
+            <h2 class="panel-title">Магазин</h2>
+            <div class="world" id="world">
+                <!-- Здесь JS рисует покупателей и полки. Пока заглушка. -->
+                <div class="world-hint">Здесь появятся покупатели и полки</div>
+            </div>
+        </div>
+
+        <!-- Товары: поиск и таблица -->
+        <div class="panel">
+            <div class="panel-head">
+                <h2 class="panel-title">Товары</h2>
+                <input id="productSearch" class="input" type="text" placeholder="Поиск по названию...">
+            </div>
+            <div class="table-wrap">
+                <table class="table" id="productsTable">
+                    <thead>
+                    <tr>
+                        <th>Товар</th>
+                        <th>Цена</th>
+                        <th>Закупка</th>
+                        <th>Остаток</th>
+                        <th>Действия</th>
+                    </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+            <button id="btnNewProduct" class="btn btn-ghost">+ Добавить товар</button>
+        </div>
+
+    </section>
+
+    <!-- ПРАВАЯ КОЛОНКА -->
+    <section class="col-right">
+
+        <!-- Быстрые действия: поставка, продажа, вывод -->
+        <div class="panel">
+            <h2 class="panel-title">Операции</h2>
+
+            <div class="op-grid">
+                <div class="op-block">
+                    <label class="field-label">Товар</label>
+                    <select id="opProduct" class="select"></select>
+                </div>
+                <div class="op-block">
+                    <label class="field-label">Количество / сумма</label>
+                    <input id="opQuantity" class="input" type="number" min="1" value="1">
+                </div>
+            </div>
+
+            <div class="op-buttons">
+                <button class="btn btn-supply" id="btnSupply">Поставка</button>
+                <button class="btn btn-sale" id="btnSale">Продажа</button>
+                <button class="btn btn-withdraw" id="btnWithdraw">Вывод денег</button>
+            </div>
+
+            <!-- Последний результат операции. Заполняется из JS. -->
+            <div class="last-result" id="lastResult"></div>
+        </div>
+
+        <!-- Автоматизация -->
+        <div class="panel">
+            <div class="panel-head">
+                <h2 class="panel-title">Автоматизация</h2>
+                <button id="btnNewRule" class="btn btn-ghost">+ Правило</button>
+            </div>
+            <ul class="rules-list" id="rulesList"></ul>
+        </div>
+
+        <!-- Адаптация спроса -->
+        <div class="panel">
+            <h2 class="panel-title">Адаптация спроса</h2>
+            <div class="table-wrap">
+                <table class="table" id="adaptationTable">
+                    <thead>
+                    <tr>
+                        <th>Товар</th>
+                        <th>Коэффициент</th>
+                        <th>Продаж</th>
+                        <th></th>
+                    </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Сверка итогов -->
+        <div class="panel">
+            <h2 class="panel-title">Сверка итогов</h2>
+            <div class="summary" id="summary"></div>
+        </div>
+
+    </section>
+
+    <!-- История операций: широкая таблица внизу -->
+    <section class="col-full">
+        <div class="panel">
+            <div class="panel-head">
+                <h2 class="panel-title">История операций</h2>
+                <div class="filters">
+                    <select id="filterType" class="select">
+                        <option value="">Все типы</option>
+                        <option value="SUPPLY">Поставка</option>
+                        <option value="SALE">Продажа</option>
+                        <option value="WITHDRAW">Вывод</option>
+                    </select>
+                    <select id="filterProduct" class="select">
+                        <option value="">Все товары</option>
+                    </select>
+                </div>
+            </div>
+            <div class="table-wrap">
+                <table class="table" id="operationsTable">
+                    <thead>
+                    <tr>
+                        <th>Время</th>
+                        <th>Тип</th>
+                        <th>Товар</th>
+                        <th>Кол-во</th>
+                        <th>Сумма</th>
+                        <th>Заметка</th>
+                    </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+
+            <!-- Кнопка генерации большого потока операций -->
+            <div class="gen-row">
+                <label class="field-label">Сгенерировать поток:</label>
+                <input id="genCount" class="input input-small" type="number" min="1" value="50">
+                <span class="gen-text">продаж</span>
+                <button id="btnGenerate" class="btn btn-ghost">Сгенерировать</button>
+            </div>
+        </div>
+    </section>
+
+</main>
+
+<!-- Всплывающие уведомления (toast). Сюда JS добавляет сообщения. -->
+<div class="toast-container" id="toastContainer"></div>
+
+<!-- Модальное окно. Одно на все: и для товара, и для правила. -->
+<div class="modal-backdrop" id="modalBackdrop" hidden>
+    <div class="modal" id="modal">
+        <div class="modal-head">
+            <h3 id="modalTitle">Заголовок</h3>
+            <button class="modal-close" id="modalClose">×</button>
+        </div>
+        <div class="modal-body" id="modalBody"></div>
+    </div>
+</div>
+
+<!-- Подключаем JS в конце, чтобы DOM уже был готов -->
+<script src="app.js"></script>
+</body>
+</html>
