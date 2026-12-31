@@ -3,10 +3,7 @@ package org.example.service;
 
 import org.example.dto.OperationResponse;
 import org.example.dto.SummaryResponse;
-import org.example.entity.AutomationRule;
-import org.example.entity.Operation;
-import org.example.entity.Product;
-import org.example.entity.Shop;
+import org.example.entity.*;
 import org.example.repository.OperationRepository;
 import org.example.repository.ProductRepository;
 import org.example.repository.ShopRepository;
@@ -14,10 +11,11 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Random;
 
 // Сервис операций.
-// Здесь вся логика: поставка, продажа, вывод денег, сверка итогов.
-// Важно: деньги магазина и деньги игрока не смешиваем.
+// Здесь вся логика: поставка, продажа, вывод денег, сверка итогов, генерация потока продаж.
+// Важно: деньги магазина и деньги игрока не смешиваются.
 @Service
 public class OperationService {
 
@@ -88,7 +86,6 @@ public class OperationService {
         operationRepository.save(op);
 
         // После поставки проверяем автоматизацию.
-        // Вдруг остаток все еще низкий и правило сработает.
         String automationMessage = checkAndRunAutomation(shopId);
 
         // Формируем ответ для фронта.
@@ -153,7 +150,7 @@ public class OperationService {
         // После продажи обновляем коэффициент спроса.
         adaptationService.updateAfterSale(shopId, productId);
 
-        // Проверяем автоматизацию: вдруг остаток упал до порога.
+        // Проверяем автоматизацию.
         String automationMessage = checkAndRunAutomation(shopId);
 
         OperationResponse response = new OperationResponse();
@@ -169,16 +166,69 @@ public class OperationService {
         return response;
     }
 
+    // ГЕНЕРАЦИЯ ПОТОКА ПРОДАЖ.
+    // Создает несколько случайных продаж за один вызов.
+    // Учитывает коэффициент спроса: чем выше demandFactor, тем больше продаж генерируется.
+    public String generateSalesFlow(Long shopId, Integer baseCount) {
+        Shop shop = shopRepository.findById(shopId)
+                .orElseThrow(() -> new RuntimeException("Магазин не найден"));
+
+        List<Product> products = productRepository.findByShopId(shopId);
+        if (products.isEmpty()) {
+            return "Нет товаров для продажи";
+        }
+
+        Random random = new Random();
+        StringBuilder report = new StringBuilder();
+        int totalGenerated = 0;
+
+        for (Product product : products) {
+            if (product.getStock() <= 0) {
+                continue;
+            }
+
+            // Получаем коэффициент спроса для этого товара.
+            AdaptationState state = adaptationService.getOrCreate(shopId, product.getId());
+
+            // Считаем, сколько продаж сгенерировать с учетом коэффициента.
+            // baseCount — базовое число продаж.
+            // demandFactor — коэффициент спроса.
+            // Например, baseCount = 5 и demandFactor = 1.5 дадут около 7-8 продаж.
+            int count = (int) Math.round(baseCount * state.getDemandFactor());
+
+            // Ограничиваем количество продаж остатком товара.
+            count = Math.min(count, product.getStock());
+
+            for (int i = 0; i < count; i++) {
+                // Случайное количество для продажи, но не больше остатка.
+                int qty = 1 + random.nextInt(Math.min(3, product.getStock()));
+                if (qty <= 0) {
+                    continue;
+                }
+
+                // Выполняем продажу.
+                OperationResponse response = sale(shopId, product.getId(), qty);
+                if (response.getMessage() != null && response.getMessage().contains("Недостаточно")) {
+                    break;
+                }
+
+                totalGenerated++;
+                report.append("Продано ").append(product.getName())
+                        .append(" в количестве ").append(qty).append(". ");
+            }
+        }
+
+        return "Сгенерировано продаж: " + totalGenerated + ". " + report.toString();
+    }
+
     // ВЫВОД ДЕНЕГ (WITHDRAW).
     // Игрок забирает часть денег магазина себе.
-    // Деньги магазина уменьшаются, а сумма у игрока увеличивается.
     public OperationResponse withdraw(Long shopId, Integer amount) {
         Shop shop = shopRepository.findById(shopId)
                 .orElseThrow(() -> new RuntimeException("Магазин не найден"));
 
         int moneyBefore = shop.getMoney();
 
-        // Нельзя забрать больше, чем есть в магазине.
         if (shop.getMoney() < amount) {
             OperationResponse response = new OperationResponse();
             response.setType("WITHDRAW");
@@ -188,12 +238,10 @@ public class OperationService {
             return response;
         }
 
-        // Уменьшаем деньги магазина и увеличиваем сумму у игрока.
         shop.setMoney(shop.getMoney() - amount);
         shop.setWithdrawnByPlayer(shop.getWithdrawnByPlayer() + amount);
         shopRepository.save(shop);
 
-        // Создаем запись операции.
         Operation op = new Operation();
         op.setType("WITHDRAW");
         op.setShopId(shopId);
@@ -213,8 +261,7 @@ public class OperationService {
     }
 
     // СВЕРКА ИТОГОВ.
-    // Формула: initialMoney + сумма продаж - сумма поставок - сумма выводов = текущие деньги.
-    // Если совпадает — consistent = true.
+    // Формула: initialMoney + totalSales - totalSupply - totalWithdrawn = currentMoney.
     public SummaryResponse getSummary(Long shopId) {
         Shop shop = shopRepository.findById(shopId)
                 .orElseThrow(() -> new RuntimeException("Магазин не найден"));
@@ -253,24 +300,21 @@ public class OperationService {
             if (product == null) continue;
 
             // Считаем сумму заказа для автоматической поставки.
-// amount = закупочная цена товара * количество, которое нужно заказать.
+            // amount = закупочная цена товара * количество, которое нужно заказать.
             int amount = product.getCost() * rule.getOrderQuantity();
             Shop shop = shopRepository.findById(shopId).orElse(null);
             if (shop == null) continue;
 
-            // Если денег не хватает — автоматизация не срабатывает.
             if (shop.getMoney() < amount) {
                 message.append("Автоматизация: не хватает денег на заказ ").append(product.getName()).append(". ");
                 continue;
             }
 
-            // Выполняем заказ.
             shop.setMoney(shop.getMoney() - amount);
             product.setStock(product.getStock() + rule.getOrderQuantity());
             shopRepository.save(shop);
             productRepository.save(product);
 
-            // Создаем операцию с заметкой "автоматизация".
             Operation op = new Operation();
             op.setType("SUPPLY");
             op.setShopId(shopId);
